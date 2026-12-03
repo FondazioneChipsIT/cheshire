@@ -1149,6 +1149,7 @@ module cheshire_soc import cheshire_pkg::*; #(
 
     assign intr.intn.snooper_trigger   = 1'b0;
     assign intr.intn.snooper_watermark = 1'b0;
+    assign snooper_halt = 1'b0;
 
   end
 

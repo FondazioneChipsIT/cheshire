@@ -382,6 +382,69 @@ module vip_cheshire_soc import cheshire_pkg::*; #(
   endtask
 
   // Wait for termination signal and get return code
+  // Abstract command register access (64-bit)
+  task automatic jtag_dbg_reg_read(input logic [15:0] regno, output doub_bt data);
+    word_bt lo, hi;
+    jtag_write(dm::Command, 32'h0032_0000 | regno, 1, 0);
+    jtag_dbg.read_dmi_exp_backoff(dm::Data0, lo);
+    jtag_dbg.read_dmi_exp_backoff(dm::Data1, hi);
+    data = {hi, lo};
+  endtask
+
+  task automatic jtag_dbg_reg_write(input logic [15:0] regno, input doub_bt data);
+    jtag_write(dm::Data1, data[63:32]);
+    jtag_write(dm::Data0, data[31:0]);
+    jtag_write(dm::Command, 32'h0033_0000 | regno, 1, 0);
+  endtask
+
+  task automatic jtag_dbg_resume;
+    dm::dmstatus_t status;
+    jtag_write(dm::DMControl, dm::dmcontrol_t'{resumereq: 1, dmactive: 1, default: '0});
+    do jtag_dbg.read_dmi_exp_backoff(dm::DMStatus, status);
+    while (~status.allresumeack);
+    jtag_write(dm::DMControl, dm::dmcontrol_t'{dmactive: 1, default: '0});
+  endtask
+
+  task automatic jtag_dbg_wait_halted;
+    dm::dmstatus_t status;
+    do jtag_dbg.read_dmi_exp_backoff(dm::DMStatus, status);
+    while (~status.allhalted);
+  endtask
+
+  // Zicfilp debug test: halt request, then single step of an indirect jump
+  // (SW: zicfilp_debug.spm.c; scratch 8 = ready, scratch 9 = address of the jump)
+  task automatic jtag_cfi_dbg_test;
+    word_bt flag, site;
+    doub_bt mstatus, dcsr, dpc;
+    jtag_init();
+    jtag_poll_bit0(AmRegs + cheshire_reg_pkg::CHESHIRE_SCRATCH_8_OFFSET, flag, 100);
+    jtag_read_reg32(AmRegs + cheshire_reg_pkg::CHESHIRE_SCRATCH_9_OFFSET, site);
+    // Halt request
+    jtag_write(dm::DMControl, dm::dmcontrol_t'{haltreq: 1, dmactive: 1, default: '0});
+    jtag_dbg_wait_halted();
+    jtag_write(dm::DMControl, dm::dmcontrol_t'{dmactive: 1, default: '0});
+    jtag_dbg_reg_read(16'h0300, mstatus);
+    jtag_dbg_reg_read(16'h07b0, dcsr);
+    $display("[CFI_DBG] halt request: dcsr.cause=%0d mstatus.MPELP=%0d (exp 1) dcsr.pelp=%0d (exp 0)",
+             dcsr[8:6], mstatus[41], dcsr[18]);
+    if (!mstatus[41] || dcsr[18]) $error("[CFI_DBG] wrong ELP state after halt request");
+    // Single step the indirect jump
+    jtag_dbg_reg_write(16'h07b1, doub_bt'(site));
+    jtag_dbg_reg_write(16'h07b0, dcsr | 64'h4);
+    jtag_dbg_resume();
+    jtag_dbg_wait_halted();
+    jtag_dbg_reg_read(16'h0300, mstatus);
+    jtag_dbg_reg_read(16'h07b0, dcsr);
+    jtag_dbg_reg_read(16'h07b1, dpc);
+    $display("[CFI_DBG] single step: dcsr.cause=%0d dpc=%h mstatus.MPELP=%0d (exp 1) dcsr.pelp=%0d (exp 1)",
+             dcsr[8:6], dpc, mstatus[41], dcsr[18]);
+    if (dcsr[8:6] != 4 || !mstatus[41] || !dcsr[18]) $error("[CFI_DBG] wrong ELP state after step");
+    // Resume: dret must restore ELP = LP_EXPECTED at the jump target
+    jtag_dbg_reg_write(16'h07b0, dcsr & ~64'h4);
+    jtag_dbg_resume();
+    $display("[CFI_DBG] resumed");
+  endtask
+
   task automatic jtag_wait_for_eoc(output word_bt exit_code);
     jtag_poll_bit0(AmRegs + cheshire_reg_pkg::CHESHIRE_SCRATCH_2_OFFSET, exit_code, 800);
     exit_code >>= 1;

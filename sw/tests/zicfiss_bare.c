@@ -112,7 +112,7 @@ int main(void) {
         asm volatile("ld x1, %0\n" : : "m"(lr_content[i]));
 
         // Execute a Shadow Stack Push instruction
-        asm volatile(".half 0x6082");
+        asm volatile(".half 0x6081");
 
         // Read Shadow Stack pointer in t0
         asm volatile(".word 0xCDC042F3");
@@ -138,7 +138,7 @@ int main(void) {
         asm volatile("ld x5, %0\n" : : "m"(lr_content[ssp_iter - i - 1]));
 
         // Shadow Stack pop check
-        asm volatile(".half 0x6282");
+        asm volatile(".half 0x6281");
 
         printf("Val at ssp 0x%x is: 0x%x, x5 content: 0x%x\n", (unsigned long)ssp, *ssp,
                lr_content[ssp_iter - i - 1]);

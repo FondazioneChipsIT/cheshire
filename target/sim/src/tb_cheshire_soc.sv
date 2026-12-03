@@ -22,6 +22,28 @@ module tb_cheshire_soc #(
   logic [1:0] preload_mode;
   bit [31:0]  exit_code;
 
+  // Axi request capture for fast printf
+  always_ff @(posedge fix.dut.clk_i)
+  begin
+    if ((fix.dut.axi_llc_mst_req_o.aw.addr == 48'h000080500000 ) && (fix.dut.axi_llc_mst_req_o.w_valid)) begin
+      $write("%c", fix.dut.axi_llc_mst_req_o.w.data);
+    end
+  end
+
+  initial begin
+    if ($test$plusargs("CFI_DBG")) begin
+      int unsigned dbg_boot_mode, dbg_prel_mode;
+      if (!$value$plusargs("BOOTMODE=%d", dbg_boot_mode)) dbg_boot_mode = 0;
+      if (!$value$plusargs("PRELMODE=%d", dbg_prel_mode)) dbg_prel_mode = 0;
+      // The debugger owns JTAG: preload over the serial link
+      if (dbg_boot_mode != 0 || dbg_prel_mode != 1)
+        $fatal(1, "[CFI_DBG] needs BOOTMODE=0 and PRELMODE=1 (got %0d, %0d)", dbg_boot_mode,
+               dbg_prel_mode);
+      fix.vip.wait_for_reset();
+      fix.vip.jtag_cfi_dbg_test();
+    end
+  end
+
   initial begin
     // Fetch plusargs or use safe (fail-fast) defaults
     if (!$value$plusargs("BOOTMODE=%d", boot_mode))     boot_mode     = 0;
